@@ -317,7 +317,7 @@ const resetUserPassword = (id: number, name: string) => {
         </div>
 
         <!-- Tab 1: E-Rapor -->
-        <div v-if="activeTab === 'erapor'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div v-if="activeTab === 'erapor'" class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div class="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
                 <div class="flex items-center justify-between gap-2">
                     <h2 class="text-sm font-bold text-gray-900">Kredensial &amp; Jadwal Sinkronisasi E-Rapor</h2>
@@ -424,7 +424,7 @@ const resetUserPassword = (id: number, name: string) => {
 
             <div class="bg-white rounded-2xl border border-gray-200 p-5">
                 <h2 class="text-sm font-bold text-gray-900 mb-3">Log Sinkronisasi E-Rapor</h2>
-                <div class="space-y-2.5 text-xs">
+                <div class="space-y-2.5 text-xs max-h-[460px] overflow-y-auto pr-1">
                     <div v-for="l in syncLogs" :key="l.id" class="p-3 rounded-xl bg-gray-50 border border-gray-100">
                         <div class="flex items-center justify-between">
                             <span class="font-bold text-gray-900">{{ l.pemicu }} &middot; {{ l.user }}</span>
@@ -442,7 +442,7 @@ const resetUserPassword = (id: number, name: string) => {
         </div>
 
         <!-- Tab 2: Tahun, Kebijakan & Pengingat -->
-        <div v-if="activeTab === 'kebijakan'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div v-if="activeTab === 'kebijakan'" class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div class="bg-white rounded-2xl border border-gray-200 p-5 space-y-5">
                 <div>
                     <h2 class="text-sm font-bold text-gray-900 mb-3">Tahun Pelajaran</h2>
@@ -522,7 +522,7 @@ const resetUserPassword = (id: number, name: string) => {
         </div>
 
         <!-- Tab 3: Rekening, Kuitansi & Kop -->
-        <div v-if="activeTab === 'rekening_kuitansi'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div v-if="activeTab === 'rekening_kuitansi'" class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div class="bg-white rounded-2xl border border-gray-200 p-5 space-y-5">
                 <div>
                     <h2 class="text-sm font-bold text-gray-900 mb-3">Rekening Bank Sekolah</h2>
