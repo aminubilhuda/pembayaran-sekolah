@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'admin_initial_password' => trim((string) env('SIPAY_ADMIN_INITIAL_PASSWORD', '')) ?: 'abdira',
     'erapor' => [
         'url' => env('ERAPOR_API_URL', 'https://km.smkan.sch.id/api/v1'),
         'api_key' => env('ERAPOR_API_KEY', ''),

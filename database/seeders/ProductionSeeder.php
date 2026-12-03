@@ -111,7 +111,7 @@ class ProductionSeeder extends Seeder
         }
 
         // 5. Satu akun Administrator tunggal (wajib ganti password pada login pertama)
-        $adminPassword = env('SIPAY_ADMIN_INITIAL_PASSWORD', 'abdira');
+        $adminPassword = trim((string) config('sipay.admin_initial_password', '')) ?: 'abdira';
 
         $admin = User::firstOrCreate(
             ['username' => 'abdira'],
@@ -123,6 +123,15 @@ class ProductionSeeder extends Seeder
                 'must_change_password' => true,
             ]
         );
+
+        // Perbaiki otomatis jika sebelumnya ter-seed dengan password kosong akibat .env kosong
+        if ($admin->must_change_password && Hash::check('', $admin->password)) {
+            $admin->update([
+                'password' => Hash::make($adminPassword),
+                'is_active' => true,
+            ]);
+        }
+
         $admin->syncRoles(['admin']);
     }
 }

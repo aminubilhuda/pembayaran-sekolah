@@ -31,7 +31,8 @@ class AuthController extends Controller
             'remember' => ['boolean'],
         ]);
 
-        $throttleKey = 'login:' . strtolower($credentials['username']) . '|' . $request->ip();
+        $username = trim($credentials['username']);
+        $throttleKey = 'login:' . strtolower($username) . '|' . $request->ip();
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
             throw ValidationException::withMessages([
@@ -39,7 +40,7 @@ class AuthController extends Controller
             ]);
         }
 
-        $user = User::where('username', $credentials['username'])->first();
+        $user = User::where('username', $username)->first();
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             RateLimiter::hit($throttleKey, 60);

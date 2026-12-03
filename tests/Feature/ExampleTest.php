@@ -27,7 +27,16 @@ class ExampleTest extends TestCase
         $this->assertTrue($admin->hasRole('admin'));
         $this->assertTrue($admin->must_change_password);
 
-        // First login enforces password change before accessing dashboard
-        $this->actingAs($admin)->get('/')->assertRedirect('/ganti-password');
+        // Real POST /login with default abdira/abdira works and redirects to forced password change
+        $this->post('/login', [
+            'username' => 'abdira',
+            'password' => 'abdira',
+        ])->assertRedirect('/ganti-password');
+
+        // Re-seeding automatically repairs an admin account previously seeded with an empty password
+        $admin->update(['password' => \Illuminate\Support\Facades\Hash::make(''), 'must_change_password' => true]);
+        $this->seed(DatabaseSeeder::class);
+        $admin->refresh();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('abdira', $admin->password));
     }
 }

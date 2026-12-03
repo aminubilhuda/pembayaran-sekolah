@@ -13,8 +13,9 @@ composer install --no-dev --optimize-autoloader
 echo "==> [3/6] Menginstal dependency Frontend & Build produksi (Vite)..."
 npm ci && npm run build
 
-echo "==> [4/6] Menjalankan migrasi database..."
+echo "==> [4/6] Menjalankan migrasi database & seeder idempoten..."
 php artisan migrate --force
+php artisan db:seed --force
 
 echo "==> [5/6] Membersihkan & membangun ulang cache Laravel..."
 php artisan optimize:clear && php artisan optimize
