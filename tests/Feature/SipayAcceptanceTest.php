@@ -387,7 +387,18 @@ class SipayAcceptanceTest extends TestCase
                         ['id_siswa' => 101, 'nama_siswa' => 'Ahmad Fauzi', 'nis' => '26001', 'jurusan' => ['id_jurusan' => 1], 'kelas_aktif' => ['id_kelas' => 12]],
                     ],
                     'meta' => ['page' => 1, 'totalPages' => 1],
+                ])
+                ->push([
+                    'success' => true,
+                    'data' => [
+                        ['id_siswa' => 101, 'nama_siswa' => 'Ahmad Fauzi', 'nis' => '26001', 'jurusan' => ['id_jurusan' => 1], 'kelas_aktif' => ['id_kelas' => 12]],
+                    ],
+                    'meta' => ['page' => 1, 'totalPages' => 1],
                 ]),
+            'https://erapor.test/api/v1/siswa/*' => Http::response([
+                'success' => true,
+                'data' => ['id_siswa' => 101, 'orang_tua' => []],
+            ]),
             'https://erapor.test/api/v1/guru*' => Http::response([
                 'success' => true,
                 'data' => [[
@@ -416,6 +427,17 @@ class SipayAcceptanceTest extends TestCase
         $this->assertEquals('BERHASIL', $log2->status);
         $this->assertEquals(2, Siswa::count());
         $this->assertEquals('TIDAK_AKTIF', Siswa::where('erapor_siswa_id', 202)->firstOrFail()->status);
+
+        // Verify HTTP controller endpoints POST /pengaturan/erapor/sync & GET /pengaturan/erapor/sync-status
+        $this->actingAs($this->admin)
+            ->postJson('/pengaturan/erapor/sync')
+            ->assertOk()
+            ->assertJson(['ok' => true, 'status' => 'BERHASIL']);
+
+        $this->actingAs($this->admin)
+            ->getJson('/pengaturan/erapor/sync-status')
+            ->assertOk()
+            ->assertJson(['status' => 'BERHASIL']);
     }
 
     public function test_rbac_portal_row_level_isolation_and_bendahara_tarif_guard(): void

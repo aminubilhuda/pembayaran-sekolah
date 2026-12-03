@@ -262,9 +262,9 @@ class PengaturanController extends Controller
 
     public function syncErapor(Request $request): RedirectResponse|JsonResponse
     {
-        // Tandai sinkronisasi lama yang menggantung (>15 menit tanpa update) sebagai gagal
+        // Tandai sinkronisasi lama yang menggantung (>20 menit sejak mulai) sebagai gagal
         SyncLog::where('status', 'BERJALAN')
-            ->where('updated_at', '<', now()->subMinutes(15))
+            ->where('mulai', '<', now()->subMinutes(20))
             ->update([
                 'status' => 'GAGAL',
                 'selesai' => now(),
@@ -353,11 +353,11 @@ class PengaturanController extends Controller
             return response()->json(['status' => 'IDLE']);
         }
 
-        if ($latest->status === 'BERJALAN' && $latest->updated_at && $latest->updated_at->lt(now()->subMinutes(15))) {
+        if ($latest->status === 'BERJALAN' && $latest->mulai && $latest->mulai->lt(now()->subMinutes(20))) {
             $latest->update([
                 'status' => 'GAGAL',
                 'selesai' => now(),
-                'error' => 'Proses sinkronisasi tidak merespons lebih dari 15 menit. Cek storage/logs/laravel-*.log.',
+                'error' => 'Proses sinkronisasi tidak merespons lebih dari 20 menit. Cek storage/logs/erapor-sync-bg.log.',
             ]);
             $latest->refresh();
         }
