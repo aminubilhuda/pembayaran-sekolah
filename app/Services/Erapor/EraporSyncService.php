@@ -40,11 +40,12 @@ class EraporSyncService
     public function syncAll(
         string $pemicu = 'MANUAL',
         ?int $userId = null,
-        bool $syncOrangTuaDetail = true
+        bool $syncOrangTuaDetail = true,
+        ?SyncLog $existingLog = null
     ): SyncLog {
-        @set_time_limit(600);
+        @set_time_limit(0);
 
-        $log = SyncLog::create([
+        $log = $existingLog ?: SyncLog::create([
             'tipe' => 'FULL',
             'pemicu' => $pemicu,
             'user_id' => $userId ?? Auth::id(),
@@ -56,6 +57,17 @@ class EraporSyncService
                 'pesan' => 'Mengambil data periode & profil sekolah...',
             ],
         ]);
+
+        if ($existingLog) {
+            $log->update([
+                'status' => 'BERJALAN',
+                'ringkasan_json' => [
+                    'persen' => 5,
+                    'tahap' => 'PERIODE',
+                    'pesan' => 'Mengambil data periode & profil sekolah...',
+                ],
+            ]);
+        }
 
         $summary = [
             'tahun_pelajaran' => 0,

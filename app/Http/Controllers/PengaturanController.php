@@ -262,11 +262,70 @@ class PengaturanController extends Controller
 
     public function syncErapor(Request $request): RedirectResponse|JsonResponse
     {
+        // Tandai sinkronisasi lama yang menggantung (>15 menit tanpa update) sebagai gagal
+        SyncLog::where('status', 'BERJALAN')
+            ->where('updated_at', '<', now()->subMinutes(15))
+            ->update([
+                'status' => 'GAGAL',
+                'selesai' => now(),
+                'error' => 'Proses sinkronisasi sebelumnya terhenti atau melewati batas waktu.',
+            ]);
+
+        // Jika sudah ada sinkronisasi yang sedang berjalan, kembalikan ID-nya agar UI ikut memantau
+        $running = SyncLog::where('status', 'BERJALAN')->orderByDesc('id')->first();
+        if ($running) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok' => true,
+                    'async' => true,
+                    'sync_log_id' => $running->id,
+                    'status' => 'BERJALAN',
+                    'message' => 'Sinkronisasi E-Rapor sedang berjalan di latar belakang.',
+                    'ringkasan' => $running->ringkasan_json,
+                ], 202);
+            }
+
+            return back()->with('warning', 'Sinkronisasi E-Rapor sedang berjalan di latar belakang.');
+        }
+
+        // Jalankan di background CLI agar tidak terkena timeout PHP-FPM / Nginx 502 di hosting
+        if ($this->canSpawnBackgroundProcess()) {
+            $log = SyncLog::create([
+                'tipe' => 'FULL',
+                'pemicu' => 'MANUAL',
+                'user_id' => $request->user()->id,
+                'mulai' => now(),
+                'status' => 'BERJALAN',
+                'ringkasan_json' => [
+                    'persen' => 5,
+                    'tahap' => 'MEMULAI',
+                    'pesan' => 'Menjalankan proses sinkronisasi E-Rapor di latar belakang...',
+                ],
+            ]);
+
+            $this->spawnEraporSyncBackground($log->id, (int) $request->user()->id);
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok' => true,
+                    'async' => true,
+                    'sync_log_id' => $log->id,
+                    'status' => 'BERJALAN',
+                    'message' => 'Sinkronisasi E-Rapor dimulai di latar belakang.',
+                    'ringkasan' => $log->ringkasan_json,
+                ], 202);
+            }
+
+            return back()->with('success', 'Sinkronisasi E-Rapor dimulai di latar belakang.');
+        }
+
         $log = $this->eraporSync->syncAll('MANUAL', $request->user()->id);
 
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => $log->status === 'BERHASIL',
+                'async' => false,
+                'sync_log_id' => $log->id,
                 'status' => $log->status,
                 'message' => $log->status === 'BERHASIL'
                     ? 'Sinkronisasi E-Rapor selesai.'
@@ -283,11 +342,24 @@ class PengaturanController extends Controller
         return back()->with('error', 'Sinkronisasi E-Rapor gagal: ' . $log->error);
     }
 
-    public function syncStatus(): JsonResponse
+    public function syncStatus(Request $request): JsonResponse
     {
-        $latest = SyncLog::with('user')->orderByDesc('id')->first();
+        $id = $request->integer('id') ?: null;
+        $latest = $id
+            ? SyncLog::with('user')->find($id)
+            : SyncLog::with('user')->orderByDesc('id')->first();
+
         if (! $latest) {
             return response()->json(['status' => 'IDLE']);
+        }
+
+        if ($latest->status === 'BERJALAN' && $latest->updated_at && $latest->updated_at->lt(now()->subMinutes(15))) {
+            $latest->update([
+                'status' => 'GAGAL',
+                'selesai' => now(),
+                'error' => 'Proses sinkronisasi tidak merespons lebih dari 15 menit. Cek storage/logs/laravel-*.log.',
+            ]);
+            $latest->refresh();
         }
 
         return response()->json([
@@ -298,6 +370,73 @@ class PengaturanController extends Controller
             'ringkasan' => $latest->ringkasan_json,
             'error' => $latest->error,
         ]);
+    }
+
+    private function canSpawnBackgroundProcess(): bool
+    {
+        if (app()->runningUnitTests()) {
+            return false;
+        }
+        if (! function_exists('exec')) {
+            return false;
+        }
+        $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+
+        return ! in_array('exec', $disabled, true);
+    }
+
+    private function resolvePhpCliBinary(): string
+    {
+        $candidates = [];
+        if (defined('PHP_BINARY') && PHP_BINARY) {
+            // Pada PHP-FPM aaPanel: /www/server/php/84/sbin/php-fpm -> /www/server/php/84/bin/php
+            if (str_contains(strtolower(PHP_BINARY), 'fpm')) {
+                $candidates[] = dirname(dirname(PHP_BINARY)) . '/bin/php';
+            } else {
+                $candidates[] = PHP_BINARY;
+            }
+            $candidates[] = dirname(PHP_BINARY) . '/php';
+        }
+        $candidates[] = '/usr/bin/php';
+
+        foreach ($candidates as $path) {
+            if ($path && @is_executable($path) && ! str_contains(strtolower($path), 'fpm')) {
+                return $path;
+            }
+        }
+
+        return 'php';
+    }
+
+    private function spawnEraporSyncBackground(int $syncLogId, int $userId): void
+    {
+        $php = $this->resolvePhpCliBinary();
+        $artisan = base_path('artisan');
+        $logFile = storage_path('logs/erapor-sync-bg.log');
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $cmd = sprintf(
+                'start /B "" %s %s erapor:sync --pemicu=MANUAL --user-id=%d --sync-log-id=%d > %s 2>&1',
+                escapeshellarg($php),
+                escapeshellarg($artisan),
+                $userId,
+                $syncLogId,
+                escapeshellarg($logFile)
+            );
+            @pclose(@popen($cmd, 'r'));
+
+            return;
+        }
+
+        $cmd = sprintf(
+            'nohup %s %s erapor:sync --pemicu=MANUAL --user-id=%d --sync-log-id=%d > %s 2>&1 < /dev/null &',
+            escapeshellarg($php),
+            escapeshellarg($artisan),
+            $userId,
+            $syncLogId,
+            escapeshellarg($logFile)
+        );
+        @exec($cmd);
     }
 
     public function storeUser(Request $request): RedirectResponse

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
@@ -138,19 +138,11 @@ const testEraporConnection = async () => {
     }
 };
 
-const runSyncNow = async () => {
-    if (isSyncing.value) return;
+const activeSyncLogId = ref<number | null>(null);
 
-    isSyncing.value = true;
-    syncElapsed.value = 0;
-    syncProgress.value = {
-        status: 'BERJALAN',
-        persen: 10,
-        tahap: 'MENGHUBUNGI',
-        pesan: 'Menghubungi server E-Rapor dan memulai sinkronisasi data master...',
-        ringkasan: null,
-        error: null,
-    };
+const startSyncPolling = (logId?: number | null) => {
+    stopSyncTimers();
+    if (logId) activeSyncLogId.value = logId;
 
     syncClockTimer = setInterval(() => {
         syncElapsed.value += 1;
@@ -158,25 +150,99 @@ const runSyncNow = async () => {
 
     syncPollTimer = setInterval(async () => {
         try {
-            const res = await axios.get('/pengaturan/erapor/sync-status');
-            if (res.data?.status === 'BERJALAN' && res.data?.ringkasan) {
+            const params = activeSyncLogId.value ? { id: activeSyncLogId.value } : {};
+            const res = await axios.get('/pengaturan/erapor/sync-status', { params });
+            const st = res.data?.status;
+            const ring = res.data?.ringkasan ?? null;
+
+            if (st === 'BERJALAN') {
                 syncProgress.value = {
                     status: 'BERJALAN',
-                    persen: res.data.ringkasan.persen ?? 25,
-                    tahap: res.data.ringkasan.tahap ?? 'PROSES',
-                    pesan: res.data.ringkasan.pesan ?? 'Menyinkronkan data E-Rapor...',
-                    ringkasan: res.data.ringkasan,
+                    persen: ring?.persen ?? 15,
+                    tahap: ring?.tahap ?? 'PROSES',
+                    pesan: ring?.pesan ?? 'Menyinkronkan data E-Rapor di latar belakang...',
+                    ringkasan: ring,
                 };
+            } else if (st === 'BERHASIL') {
+                syncProgress.value = {
+                    status: 'BERHASIL',
+                    persen: 100,
+                    tahap: 'SELESAI',
+                    pesan: ring?.pesan || 'Sinkronisasi E-Rapor berhasil diselesaikan.',
+                    ringkasan: ring,
+                };
+                stopSyncTimers();
+                isSyncing.value = false;
+                activeSyncLogId.value = null;
+                router.reload({ only: ['syncLogs', 'sekolah', 'tahunList', 'users'] });
+            } else if (st === 'GAGAL') {
+                syncProgress.value = {
+                    status: 'GAGAL',
+                    persen: 100,
+                    tahap: 'GAGAL',
+                    pesan: 'Sinkronisasi E-Rapor gagal dijalankan.',
+                    error: res.data?.error || 'Terjadi kesalahan pada proses sinkronisasi.',
+                    ringkasan: ring,
+                };
+                stopSyncTimers();
+                isSyncing.value = false;
+                activeSyncLogId.value = null;
+                router.reload({ only: ['syncLogs'] });
             }
         } catch {
-            // Abaikan timeout poll sementara (server single-worker)
+            // Abaikan timeout poll sementara
         }
     }, 1500);
+};
+
+onMounted(() => {
+    const firstLog = props.syncLogs?.[0];
+    if (firstLog && firstLog.status === 'BERJALAN') {
+        isSyncing.value = true;
+        syncElapsed.value = 0;
+        syncProgress.value = {
+            status: 'BERJALAN',
+            persen: firstLog.ringkasan?.persen ?? 15,
+            tahap: firstLog.ringkasan?.tahap ?? 'PROSES',
+            pesan: firstLog.ringkasan?.pesan ?? 'Melanjutkan pemantauan sinkronisasi E-Rapor...',
+            ringkasan: firstLog.ringkasan ?? null,
+        };
+        startSyncPolling(firstLog.id);
+    }
+});
+
+const runSyncNow = async () => {
+    if (isSyncing.value) return;
+
+    isSyncing.value = true;
+    syncElapsed.value = 0;
+    activeSyncLogId.value = null;
+    syncProgress.value = {
+        status: 'BERJALAN',
+        persen: 5,
+        tahap: 'MENGHUBUNGI',
+        pesan: 'Memulai sinkronisasi E-Rapor di latar belakang...',
+        ringkasan: null,
+        error: null,
+    };
 
     try {
         const res = await axios.post('/pengaturan/erapor/sync', {}, {
             headers: { Accept: 'application/json' },
         });
+
+        if (res.data?.async || res.data?.status === 'BERJALAN') {
+            syncProgress.value = {
+                status: 'BERJALAN',
+                persen: res.data.ringkasan?.persen ?? 10,
+                tahap: res.data.ringkasan?.tahap ?? 'MEMULAI',
+                pesan: res.data.ringkasan?.pesan || 'Sinkronisasi E-Rapor sedang berjalan di latar belakang...',
+                ringkasan: res.data.ringkasan ?? null,
+            };
+            startSyncPolling(res.data.sync_log_id ?? null);
+            return;
+        }
+
         syncProgress.value = {
             status: 'BERHASIL',
             persen: 100,
@@ -184,7 +250,9 @@ const runSyncNow = async () => {
             pesan: res.data.message || 'Sinkronisasi E-Rapor berhasil diselesaikan.',
             ringkasan: res.data.ringkasan ?? null,
         };
-        router.reload({ only: ['syncLogs', 'sekolah', 'tahunList'] });
+        stopSyncTimers();
+        isSyncing.value = false;
+        router.reload({ only: ['syncLogs', 'sekolah', 'tahunList', 'users'] });
     } catch (e: any) {
         const errData = e.response?.data;
         syncProgress.value = {
@@ -195,10 +263,9 @@ const runSyncNow = async () => {
             error: errData?.error || errData?.message || e.message,
             ringkasan: errData?.ringkasan ?? null,
         };
-        router.reload({ only: ['syncLogs'] });
-    } finally {
         stopSyncTimers();
         isSyncing.value = false;
+        router.reload({ only: ['syncLogs'] });
     }
 };
 

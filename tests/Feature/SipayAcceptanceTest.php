@@ -403,7 +403,7 @@ class SipayAcceptanceTest extends TestCase
 
         $sync = app(EraporSyncService::class);
         $log1 = $sync->syncAll('MANUAL', $this->admin->id, false);
-        $this->assertEquals('BERHASIL', $log1->status);
+        $this->assertEquals('BERHASIL', $log1->status, (string) $log1->error);
         $this->assertEquals(2, Siswa::count());
 
         $waliUser = User::where('erapor_user_id', 15)->first();
