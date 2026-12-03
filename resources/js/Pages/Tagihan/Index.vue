@@ -5,7 +5,7 @@ import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { formatRupiah, statusBadgeClass } from '@/utils/format';
 import { useAuth } from '@/composables/useAuth';
-import { Plus, Gift, Search, Ban, Pencil } from 'lucide-vue-next';
+import { Plus, Gift, Search, Ban, Pencil, Loader2 } from 'lucide-vue-next';
 
 const props = defineProps<{
     tagihan: {
@@ -63,6 +63,8 @@ const showGenerateModal = ref(false);
 const showKeringananModal = ref(false);
 const targetTagihanId = ref<number | null>(null);
 const previewData = ref<{ jumlah_siswa: number; akan_dibuat: number; sudah_ada: number; tanpa_tarif: number; total_nominal: number } | null>(null);
+const isPreviewing = ref(false);
+const previewError = ref<string | null>(null);
 
 const genForm = useForm({
     tahun_id: props.filters.tahun_id ?? props.tahunList[0]?.id,
@@ -92,11 +94,23 @@ const applyFilter = () => {
 };
 
 const runPreview = async () => {
-    const res = await axios.post('/tagihan/preview', genForm.data());
-    previewData.value = res.data;
+    if (isPreviewing.value || genForm.processing) return;
+    isPreviewing.value = true;
+    previewError.value = null;
+    try {
+        const res = await axios.post('/tagihan/preview', genForm.data());
+        previewData.value = res.data;
+    } catch (e: any) {
+        previewData.value = null;
+        previewError.value = e.response?.data?.message || 'Gagal menghitung preview tagihan. Periksa kembali isian form.';
+    } finally {
+        isPreviewing.value = false;
+    }
 };
 
 const submitGenerate = () => {
+    if (genForm.processing) return;
+    previewError.value = null;
     genForm.post('/tagihan/generate', {
         onSuccess: () => {
             showGenerateModal.value = false;
@@ -457,6 +471,12 @@ const editNominalTagihan = (t: (typeof props.tagihan.data)[number]) => {
                     </template>
                 </div>
 
+                <!-- Validation / Preview Errors -->
+                <div v-if="previewError || Object.keys(genForm.errors).length > 0" class="mt-4 bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 space-y-1">
+                    <p v-if="previewError" class="font-semibold">{{ previewError }}</p>
+                    <p v-for="(msg, field) in genForm.errors" :key="field">{{ msg }}</p>
+                </div>
+
                 <!-- Preview Result -->
                 <div v-if="previewData" class="mt-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs space-y-1">
                     <p class="font-bold text-blue-900">Hasil Preview Sebelum Terbit:</p>
@@ -465,13 +485,44 @@ const editNominalTagihan = (t: (typeof props.tagihan.data)[number]) => {
                     <p class="text-sm font-extrabold text-blue-700 pt-1">Total Estimasi Tagihan: {{ formatRupiah(previewData.total_nominal) }}</p>
                 </div>
 
+                <!-- Active Generate Progress Animation -->
+                <div v-if="genForm.processing" class="mt-4 bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 space-y-2.5">
+                    <div class="flex items-center gap-2 font-bold">
+                        <Loader2 class="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                        <span>Sedang menerbitkan tagihan siswa...</span>
+                    </div>
+                    <p class="text-[11px] text-blue-700">Mohon tunggu hingga proses selesai dan jangan menutup jendela ini.</p>
+                    <div class="w-full h-2 bg-blue-100 rounded-full overflow-hidden">
+                        <div class="h-full w-2/3 bg-blue-600 rounded-full animate-pulse" />
+                    </div>
+                </div>
+
                 <div class="flex justify-end gap-2 mt-5">
-                    <button type="button" class="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold cursor-pointer" @click="showGenerateModal = false">Tutup</button>
-                    <button type="button" class="px-4 py-2 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold cursor-pointer" @click="runPreview">
-                        Preview Dampak
+                    <button
+                        type="button"
+                        :disabled="genForm.processing"
+                        class="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        @click="showGenerateModal = false"
+                    >
+                        Tutup
                     </button>
-                    <button type="button" :disabled="genForm.processing" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold cursor-pointer" @click="submitGenerate">
-                        Terbitkan Tagihan
+                    <button
+                        type="button"
+                        :disabled="isPreviewing || genForm.processing"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold cursor-pointer hover:bg-blue-100 disabled:opacity-60 disabled:cursor-not-allowed"
+                        @click="runPreview"
+                    >
+                        <Loader2 v-if="isPreviewing" class="w-3.5 h-3.5 animate-spin" />
+                        {{ isPreviewing ? 'Menghitung Preview...' : 'Preview Dampak' }}
+                    </button>
+                    <button
+                        type="button"
+                        :disabled="genForm.processing || isPreviewing"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        @click="submitGenerate"
+                    >
+                        <Loader2 v-if="genForm.processing" class="w-3.5 h-3.5 animate-spin" />
+                        {{ genForm.processing ? 'Menerbitkan Tagihan...' : 'Terbitkan Tagihan' }}
                     </button>
                 </div>
             </div>
